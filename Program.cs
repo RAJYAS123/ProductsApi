@@ -6,7 +6,11 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 
 using Microsoft.AspNetCore.Authorization;
 
+using Microsoft.AspNetCore.HttpOverrides;
+
 using Microsoft.AspNetCore.RateLimiting;
+
+using Microsoft.Extensions.FileProviders;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -14,6 +18,7 @@ using Microsoft.IdentityModel.Tokens;
 
 using Microsoft.OpenApi.Models;
 
+using ProductsApi.Configuration;
 using ProductsApi.Data;
 
 using ProductsApi.Middleware;
@@ -152,7 +157,9 @@ try
 
                 IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
 
-                ClockSkew = TimeSpan.Zero
+                ClockSkew = TimeSpan.Zero,
+
+                RoleClaimType = "role"
 
             };
 
@@ -204,16 +211,14 @@ try
 
 
 
+    builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection(JwtSettings.SectionName));
+
     builder.Services.AddAuthorization(options =>
-
     {
-
         options.FallbackPolicy = new AuthorizationPolicyBuilder()
-
             .RequireAuthenticatedUser()
-
             .Build();
-
+        options.AddPolicy("AdminOnly", policy => policy.RequireRole(AppRoles.Admin));
     });
 
 
@@ -260,7 +265,7 @@ try
 
             limiterOptions.Window = TimeSpan.FromMinutes(
 
-                builder.Configuration.GetValue("RateLimiting:Api:WindowMinutes", 1));
+                builder.Configuration.GetValue("RateLimiting:Api:WindowMinutes", 5));
 
             limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
 
@@ -278,7 +283,7 @@ try
 
             limiterOptions.Window = TimeSpan.FromMinutes(
 
-                builder.Configuration.GetValue("RateLimiting:Auth:WindowMinutes", 1));
+                builder.Configuration.GetValue("RateLimiting:Auth:WindowMinutes", 5));
 
             limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
 
@@ -319,6 +324,20 @@ try
 
 
     builder.Services.AddSingleton<JwtTokenService>();
+    builder.Services.AddScoped<ProductExportService>();
+    builder.Services.AddScoped<UserService>();
+    builder.Services.AddScoped<RefreshTokenService>();
+    builder.Services.AddScoped<PasswordResetService>();
+    builder.Services.Configure<FileStorageSettings>(builder.Configuration.GetSection(FileStorageSettings.SectionName));
+    builder.Services.AddScoped<ProductImageService>();
+    builder.Services.AddSingleton<ClientIpResolver>();
+    builder.Services.Configure<GeoIpSettings>(builder.Configuration.GetSection(GeoIpSettings.SectionName));
+    builder.Services.AddSingleton<GeoIpLookupService>();
+
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    });
 
 
 
@@ -356,7 +375,12 @@ try
     {
 
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var userService = scope.ServiceProvider.GetRequiredService<UserService>();
+        var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+
         db.Database.Migrate();
+        await userService.EnsureSeedAdminAsync(configuration);
+        await userService.EnsureAdminRoleFromConfigAsync(configuration);
 
         if (!db.Products.Any())
         {
@@ -390,6 +414,8 @@ try
 
 
 
+    app.UseForwardedHeaders();
+
     app.UseMiddleware<ExceptionLoggingMiddleware>();
 
     app.UseSerilogRequestLogging(options =>
@@ -411,6 +437,18 @@ try
 
 
     app.UseHttpsRedirection();
+
+    var fileStorage = app.Configuration.GetSection(FileStorageSettings.SectionName).Get<FileStorageSettings>()
+        ?? new FileStorageSettings();
+    var productImagesPath = Path.Combine(
+        app.Environment.ContentRootPath,
+        fileStorage.ProductImagesPath.Trim('/', '\\'));
+    Directory.CreateDirectory(productImagesPath);
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(productImagesPath),
+        RequestPath = fileStorage.ProductImagesRequestPath
+    });
 
     app.UseCors("AllowAngular");
 

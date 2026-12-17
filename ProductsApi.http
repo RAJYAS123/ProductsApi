@@ -1,6 +1,16 @@
 @ProductsApi_HostAddress = http://localhost:5058
 @token = {{login.response.body.token}}
 
+### Register (no token required)
+POST {{ProductsApi_HostAddress}}/api/auth/register
+Content-Type: application/json
+
+{
+  "username": "john",
+  "email": "john@example.com",
+  "password": "john123"
+}
+
 ### Login (no token required)
 # @name login
 POST {{ProductsApi_HostAddress}}/api/auth/login
@@ -10,6 +20,52 @@ Content-Type: application/json
   "username": "admin",
   "password": "admin123"
 }
+@refreshToken = {{login.response.body.refreshToken}}
+
+### Refresh access token
+POST {{ProductsApi_HostAddress}}/api/auth/refresh
+Content-Type: application/json
+
+{
+  "refreshToken": "{{refreshToken}}"
+}
+
+### Forgot password (reset token returned in Development only)
+POST {{ProductsApi_HostAddress}}/api/auth/forgot-password
+Content-Type: application/json
+
+{
+  "email": "john@example.com"
+}
+
+### Reset password
+POST {{ProductsApi_HostAddress}}/api/auth/reset-password
+Content-Type: application/json
+
+{
+  "token": "PASTE_RESET_TOKEN",
+  "newPassword": "newpass123"
+}
+
+### Current user (JWT required)
+GET {{ProductsApi_HostAddress}}/api/users/me
+Authorization: Bearer {{token}}
+
+### Get user by id (JWT required)
+GET {{ProductsApi_HostAddress}}/api/users/1
+Authorization: Bearer {{token}}
+
+### List all users (JWT required)
+GET {{ProductsApi_HostAddress}}/api/users
+Authorization: Bearer {{token}}
+
+### Public IP + GeoLite2 location (no token required)
+GET {{ProductsApi_HostAddress}}/api/ip
+Accept: application/json
+
+### Geo lookup for a specific IP
+GET {{ProductsApi_HostAddress}}/api/ip/8.8.8.8
+Accept: application/json
 
 ### Products without token — expect 401
 GET {{ProductsApi_HostAddress}}/api/products
@@ -19,3 +75,17 @@ Accept: application/json
 GET {{ProductsApi_HostAddress}}/api/products
 Accept: application/json
 Authorization: Bearer {{token}}
+
+### Export products to Excel (download .xlsx)
+GET {{ProductsApi_HostAddress}}/api/products/export/excel
+Authorization: Bearer {{token}}
+
+### Export products to PDF (download .pdf)
+GET {{ProductsApi_HostAddress}}/api/products/export/pdf
+Authorization: Bearer {{token}}
+
+### Upload product image (multipart form — use Postman or curl; field name: file)
+# POST {{ProductsApi_HostAddress}}/api/products/1/image
+# Authorization: Bearer {{token}}
+# Content-Type: multipart/form-data; boundary=----WebKitFormBoundary
+# Body: form field "file" with image file
